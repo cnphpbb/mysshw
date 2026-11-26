@@ -1,6 +1,6 @@
 # mysshw
 
-**开源免费的 SSH 命令行客户端工具**。Go 1.23+ 编写，支持 Linux、macOS、Windows。
+**开源免费的 SSH 命令行客户端工具**。Go 1.26+ 编写，支持 Linux、macOS、Windows。
 
 📖 [English Documentation](readme.md) · 📋 [更新日志](changelog.v26.10.25.0.md) · 📦 [Releases](https://github.com/cnphpbb/mysshw/releases)
 

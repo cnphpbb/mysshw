@@ -2,7 +2,7 @@
 
 ## 1. Project Overview
 
-**mysshw** 是一个免费、开源的 SSH 命令行客户端工具，使用 Go 语言编写（Go 1.23+）。它是原 `sshw` 项目的现代化重写，将 YAML 配置升级为 TOML 格式，并引入了更清晰的包架构和更丰富的功能。
+**mysshw** 是一个免费、开源的 SSH 命令行客户端工具，使用 Go 语言编写（Go 1.26+）。它是原 `sshw` 项目的现代化重写，将 YAML 配置升级为 TOML 格式，并引入了更清晰的包架构和更丰富的功能。
 
 - **作者**: DenysGeng (cnphp@hotmail.com)
 - **许可证**: MIT
@@ -15,7 +15,7 @@
 
 | 类别 | 技术 | 用途 |
 |------|------|------|
-| 语言 | Go 1.23+ | 主开发语言 |
+| 语言 | Go 1.26+ | 主开发语言 |
 | 构建 | Mage (`github.com/magefile/mage`) | Go 风格的构建系统 |
 | CLI框架 | Cobra (`github.com/spf13/cobra`) | 命令注册与参数解析 |
 | 配置 | Viper (`github.com/spf13/viper`) + GuanceCloud TOML | 配置文件加载与解析 |

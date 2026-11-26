@@ -42,6 +42,11 @@ func TestMain(m *testing.M) {
 	}
 	defer os.RemoveAll(tmp)
 	bin := filepath.Join(tmp, "mysshw")
+	// Windows 上 exec 启动进程时会自动补 .exe, 二进制不带扩展名会启动失败
+	// (表现为输出为空 + 退出码 0, 集成测试全部误报失败)
+	if runtime.GOOS == "windows" {
+		bin += ".exe"
+	}
 	cmd := exec.Command("go", "build", "-o", bin, ".")
 	cmd.Dir = projectRoot
 	if out, err := cmd.CombinedOutput(); err != nil {

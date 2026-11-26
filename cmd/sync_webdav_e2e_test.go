@@ -162,10 +162,12 @@ func TestSyncWebDAV_E2E_RemoteStoresCiphertextOnly(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, plain, string(data), "下载后本地应还原为明文")
 
-	// 本地文件权限 0600
-	info, err := os.Stat(restored)
-	require.NoError(t, err)
-	assert.Equal(t, os.FileMode(0600), info.Mode().Perm())
+	// 本地文件权限 0600 (Windows 无 POSIX group/other 位, 跳过断言)
+	if config.SupportsPOSIXPerms() {
+		info, err := os.Stat(restored)
+		require.NoError(t, err)
+		assert.Equal(t, os.FileMode(0600), info.Mode().Perm())
+	}
 }
 
 func TestSyncWebDAV_E2E_WrongPassphraseKeepsRemoteAndLocal(t *testing.T) {

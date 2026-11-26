@@ -118,7 +118,13 @@ func writeSecureFile(path string, data []byte) error {
 // secureConfigFile 收紧已存在配置文件的权限到 0600
 // 加载成功后调用, 用于自动修复旧版 0644 的配置
 // 失败时仅打印警告, 不阻塞启动
+//
+// Windows 上没有 POSIX group/other 权限位, Chmod 只会切换只读属性,
+// 真正的访问控制由 NTFS ACL 决定, 因此这里直接跳过, 避免打印无意义的告警。
 func secureConfigFile(path string) {
+	if !supportsPOSIXPerms() {
+		return
+	}
 	info, err := os.Stat(path)
 	if err != nil || info.IsDir() {
 		return

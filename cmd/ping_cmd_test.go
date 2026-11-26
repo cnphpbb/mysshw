@@ -57,7 +57,10 @@ func TestPingOnce_RealLocalhost(t *testing.T) {
 	assert.Equal(t, "127.0.0.1", r.Host)
 	assert.Equal(t, 22, r.Port)
 	assert.True(t, r.Reachable, "local SSH should be reachable")
-	assert.Greater(t, r.LatencyMs, float64(0), "latency should be > 0")
+	// 注意: 部分环境 (如 QPC 退化到粗粒度 tick 的 Windows 虚拟机) 上
+	// 一次本地回环连接的耗时可能正好落在同一个 tick 内, 测得 0ms。
+	// 因此这里只断言非负, 不强制 > 0, 避免偶发误报。
+	assert.GreaterOrEqual(t, r.LatencyMs, float64(0), "latency should be >= 0")
 	assert.Equal(t, 1, r.Attempts)
 	assert.Empty(t, r.Error)
 }
@@ -86,7 +89,8 @@ func TestPingOnce_Count3(t *testing.T) {
 	r := pingOnce("test", "127.0.0.1", 22, 2*time.Second, 3)
 	assert.True(t, r.Reachable)
 	assert.Equal(t, 3, r.Attempts, "should record total attempts")
-	assert.Greater(t, r.LatencyMs, float64(0))
+	// 同 TestPingOnce_RealLocalhost: 粗粒度时钟下可能测得 0ms
+	assert.GreaterOrEqual(t, r.LatencyMs, float64(0))
 }
 
 func TestPingOnce_CountZero(t *testing.T) {

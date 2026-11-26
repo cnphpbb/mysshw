@@ -333,6 +333,7 @@ func TestCheckConfigItems_UnknownCipher(t *testing.T) {
 // ============================================================
 
 func TestCheckConfigFilePerm_WorldReadable(t *testing.T) {
+	skipIfNoPOSIXPerms(t)
 	dir := t.TempDir()
 	p := filepath.Join(dir, "mysshw.toml")
 	assert.NoError(t, os.WriteFile(p, []byte("x"), 0644))
@@ -343,6 +344,7 @@ func TestCheckConfigFilePerm_WorldReadable(t *testing.T) {
 }
 
 func TestCheckConfigFilePerm_Secure(t *testing.T) {
+	skipIfNoPOSIXPerms(t)
 	dir := t.TempDir()
 	p := filepath.Join(dir, "mysshw.toml")
 	assert.NoError(t, os.WriteFile(p, []byte("x"), 0600))

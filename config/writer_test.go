@@ -147,9 +147,10 @@ func TestReadConfigOrEmpty_InvalidTOML(t *testing.T) {
 	assert.Error(t, err)
 }
 
-func TestReadConfigOrEmpty_InlineArrayFails(t *testing.T) {
+func TestReadConfigOrEmpty_LegacyInlineArrayAccepted(t *testing.T) {
 	// 注: 旧版用户可能写过 [nodes]groups="T"ssh=[{...}] inline array 语法
-	// 这在 pelletiertoml/v2 + 新 schema 下解析失败
+	// pelletier/go-toml/v2 v2.4.x 起该写法可以正常解析 (v2.2.x 会报错),
+	// 这里锁定"旧格式仍可读取"的兼容行为, 避免以后升级时悄悄退回拒绝
 	dir := t.TempDir()
 	path := filepath.Join(dir, "old-format.toml")
 	oldFormat := `[nodes]
@@ -158,8 +159,13 @@ ssh = [{name="n1",host="1.2.3.4"}]
 `
 	require.NoError(t, os.WriteFile(path, []byte(oldFormat), 0600))
 
-	_, err := ReadConfigOrEmpty(path)
-	assert.Error(t, err, "旧版 [nodes] inline ssh=[] 不被支持")
+	cfg, err := ReadConfigOrEmpty(path)
+	require.NoError(t, err, "旧版 [nodes] inline ssh=[] 现在应可解析")
+	require.Len(t, cfg.Nodes, 1)
+	assert.Equal(t, "T", cfg.Nodes[0].Groups)
+	require.Len(t, cfg.Nodes[0].SSHNodes, 1)
+	assert.Equal(t, "n1", cfg.Nodes[0].SSHNodes[0].Name)
+	assert.Equal(t, "1.2.3.4", cfg.Nodes[0].SSHNodes[0].Host)
 }
 
 // ==================== Round-Trip 闭环 ====================

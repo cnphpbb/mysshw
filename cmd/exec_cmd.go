@@ -314,11 +314,11 @@ func runExecBatch(cmd *cobra.Command, nodes []*config.SSHNode, command string, u
 		}
 		if r.Error != "" {
 			return NewExitError(ExitGeneric,
-				fmt.Sprintf("batch failed: node=%s error=%s", r.Node, r.Error))
+				"batch failed: node=%s error=%s", r.Node, r.Error)
 		}
 		if r.ExitCode != 0 {
 			return NewExitError(ExitGeneric,
-				fmt.Sprintf("batch failed: node=%s exit_code=%d", r.Node, r.ExitCode))
+				"batch failed: node=%s exit_code=%d", r.Node, r.ExitCode)
 		}
 	}
 	return nil
