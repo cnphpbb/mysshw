@@ -17,7 +17,7 @@ mysshw 是一个用 Go 编写的**命令行 SSH 客户端 + 节点配置管理�
 
 | 维度 | 内容 |
 |------|------|
-| 语言 | Go 1.23+（toolchain `go1.24.1`） |
+| 语言 | Go 1.27+ |
 | 配置格式 | TOML（取代旧 YAML），支持 **文件级加密**（Argon2id + AES-256-GCM） |
 | 协议支持 | SSH 主交互 + SCP/端口转发 + 三种远程同步协议（SCP / WebDAV / S3） |
 | AI 集成 | **MCP server (stdio)** + **CLI `-o json` + ExitError** 双通道 |
@@ -25,7 +25,7 @@ mysshw 是一个用 Go 编写的**命令行 SSH 客户端 + 节点配置管理�
 | 许可证 | MIT |
 | 仓库 | `github.com/cnphpbb/mysshw`（远端 `git@6t7.net:cnphpbb/mysshw.git`） |
 | 版本号 | `v{YY.MM.DD}` 格式（如 `v26.07.26.0`），由 main 分支 tag 标记 |
-| Docker | 多阶段构建（`golang:1.25-bookworm` → `alpine:latest`），镜像 ~21 MB |
+| Docker | 多阶段构建（`golang:1.27.4-bookworm` → `alpine:latest`），镜像 ~21 MB |
 | **最新版本** | **v26.07.26.0** (2026-07-26) — 跳板链隧道堆叠修复 + MCP server 偶发断开修复 + 强化 e2e 测试 |
 
 **为什么推荐 Docker 运行**（用户 2026-06-13 确认）：
@@ -598,7 +598,7 @@ flags := fmt.Sprintf(`-s -w -X "main.Version=%s" -X "main.Build=%s" -X "main.Bui
 
 ```dockerfile
 # Stage 1: builder
-FROM golang:1.25.0-bookworm AS builder
+FROM golang:1.27.4-bookworm AS builder
 ARG VERSION="v0.0.0-dev" ARG BUILD="docker" ARG BUILD_TIME=""
 ENV GOPROXY=https://goproxy.cn,direct
 WORKDIR /src
