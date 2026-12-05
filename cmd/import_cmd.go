@@ -135,10 +135,14 @@ func runImport(cmd *cobra.Command, args []string) error {
 		}
 	}
 
-	// 4. 加载当前配置
-	cfgPath := config.CFG_PATH
+	// 4. 加载当前配置 (R6: 路径必须解析, 读盘与写盘都用解析后的路径)
+	rawPath := config.CFG_PATH
 	if p, _ := cmd.Flags().GetString("cfg"); p != "" {
-		cfgPath = p
+		rawPath = p
+	}
+	cfgPath, err := resolveCfgPathFromRaw(rawPath)
+	if err != nil {
+		return WrapExit(ExitConfig, err)
 	}
 	cfg, err := config.ReadConfigOrEmpty(cfgPath)
 	if err != nil {

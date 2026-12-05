@@ -4,6 +4,10 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"os/user"
+	"path"
+	"path/filepath"
+	"runtime"
 	"sort"
 	"strings"
 
@@ -360,7 +364,12 @@ func runConfigAdd(cmd *cobra.Command, args []string) error {
 	}
 
 	newCfg := configWithNodeAdded(cfg, configAddGroup, newNode)
-	if err := config.WriteConfigAtomic(config.CFG_PATH, newCfg); err != nil {
+	// R6: 写盘必须用解析后的路径, 否则未展开的 "~/.mysshw.toml" 会被写到当前工作目录
+	cfgPath, pathErr := resolveCfgPathForCmd()
+	if pathErr != nil {
+		return WrapExit(ExitConfig, pathErr)
+	}
+	if err := config.WriteConfigAtomic(cfgPath, newCfg); err != nil {
 		return WrapExit(ExitIOErr, err)
 	}
 	fmt.Fprintf(cmd.OutOrStdout(),
@@ -458,7 +467,12 @@ func runConfigRemove(cmd *cobra.Command, args []string) error {
 			fmt.Errorf("node %q not found", name))
 	}
 
-	if err := config.WriteConfigAtomic(config.CFG_PATH, newCfg); err != nil {
+	// R6: 写盘必须用解析后的路径, 否则未展开的 "~/.mysshw.toml" 会被写到当前工作目录
+	cfgPath, pathErr := resolveCfgPathForCmd()
+	if pathErr != nil {
+		return WrapExit(ExitConfig, pathErr)
+	}
+	if err := config.WriteConfigAtomic(cfgPath, newCfg); err != nil {
 		return WrapExit(ExitIOErr, err)
 	}
 	fmt.Fprintf(cmd.OutOrStdout(), "mysshw:: removed node %q\n", name)
@@ -594,7 +608,12 @@ func runConfigUpdate(cmd *cobra.Command, args []string) error {
 		return WriteOut(cmd.OutOrStdout(), []string{configDiffNodes(oldNode, newNode)}, OutputJSON)
 	}
 
-	if err := config.WriteConfigAtomic(config.CFG_PATH, newCfg); err != nil {
+	// R6: 写盘必须用解析后的路径, 否则未展开的 "~/.mysshw.toml" 会被写到当前工作目录
+	cfgPath, pathErr := resolveCfgPathForCmd()
+	if pathErr != nil {
+		return WrapExit(ExitConfig, pathErr)
+	}
+	if err := config.WriteConfigAtomic(cfgPath, newCfg); err != nil {
 		return WrapExit(ExitIOErr, err)
 	}
 	fmt.Fprintf(cmd.OutOrStdout(), "mysshw:: updated node %q\n", name)
@@ -643,11 +662,122 @@ func runConfigDiff(cmd *cobra.Command, args []string) error {
 // 共享 helpers
 // ============================================================
 
+// ============================================================
+// 配置路径解析 (R6/R7 共用)
+// ============================================================
+
+// defaultCfgPathRaw 默认配置文件路径 (未展开), 与 config.CFG_PATH 的包级默认值保持一致
+const defaultCfgPathRaw = "~/.mysshw.toml"
+
+// cfgPathResolver 解析原始配置路径的包级函数变量 (默认实现 = resolveCfgPathImpl)。
+// 单独抽成变量是为了让测试可以注入"取不到家目录"这类解析失败分支,
+// 而不必改动 config 包。
+var cfgPathResolver = resolveCfgPathImpl
+
+// cmdUserHomeDir 取当前用户家目录, 与 config.getConfigPath 使用同一来源 (os/user)。
+// 抽成包级变量是为了让测试可以注入"取不到家目录"的失败分支。
+// 注意 (实测): user.Current().HomeDir 在 Windows 上不读 USERPROFILE / HOME,
+// 因此 t.Setenv 无法隔离 ~ 解析, 相关用例只能做只读断言。
+var cmdUserHomeDir = func() (string, error) {
+	u, err := user.Current()
+	if err != nil {
+		return "", err
+	}
+	return u.HomeDir, nil
+}
+
+// resolveCfgPathForCmd 解析 cmd 层当前持有的配置路径 (config.CFG_PATH)。
+// 所有 config 子命令 / export / import / init 的读、写、列备份路径都必须经过它,
+// 否则原始的 "~/.mysshw.toml" 会被 os.ReadFile 当成相对路径 (R6 缺陷)。
+func resolveCfgPathForCmd() (string, error) {
+	return cfgPathResolver(config.CFG_PATH)
+}
+
+// resolveCfgPathFromRaw 解析任意原始配置路径字符串 (供 --cfg flag 优先的 export/import 使用)
+func resolveCfgPathFromRaw(raw string) (string, error) {
+	return cfgPathResolver(raw)
+}
+
+// resolveCfgPathImpl 真正的解析实现。
+//
+// 规则:
+//   - 空串/仅空白 → 回退到默认 "~/.mysshw.toml"
+//   - 绝对路径 → 原样返回 (不做任何改写)
+//   - 以 "~/" 开头 → 解析到家目录 (默认 "~/<file>" 交给 config.GetCfgPath;
+//     带子目录的 "~/sub/dir/file" 由本函数用同一 os/user 家目录来源自行拼接, 见下方限制)
+//   - 其它相对路径 → 保持既有行为, 交给 config.GetCfgPath 相对当前工作目录拼接
+//   - 解析失败 → 返回 mysshw:: 风格错误
+//
+// 限制 (均为实测):
+//   - config.GetCfgPath 只展开 "$HOME" 以外的家目录写法中的 "~/" 前缀, 不展开 "$HOME/" 前缀;
+//   - 它只在目录部分恰好是 "~/" 时才展开家目录, "~/custom/x.toml" 会被当成相对路径
+//     落到 <CWD>/~/custom/x.toml, 所以带子目录的 "~/" 必须在 cmd 层自己展开;
+//   - 单独的 "~"、"~user" 这类写法同样会被它当成相对路径落到当前工作目录,
+//     因此这里直接拒绝, 避免把配置写到 CWD (解析结果等于 CWD 时同样拒绝)。
+func resolveCfgPathImpl(raw string) (string, error) {
+	p := strings.TrimSpace(raw)
+	if p == "" {
+		p = defaultCfgPathRaw
+	}
+
+	// 绝对路径原样返回 (调用方显式指定的路径不做改写)
+	if filepath.IsAbs(p) {
+		return p, nil
+	}
+
+	// 显式拒绝 config.GetCfgPath 不支持 / 会误落到当前工作目录的写法
+	norm := strings.ReplaceAll(p, "\\", "/")
+	switch {
+	case norm == "~" || (strings.HasPrefix(norm, "~") && !strings.HasPrefix(norm, "~/")):
+		return "", fmt.Errorf("mysshw:: cannot resolve config path %q: "+
+			"only the \"~/\" prefix is expanded (不支持单独的 \"~\" 与 \"~user\")", p)
+	case norm == "$HOME" || strings.HasPrefix(norm, "$HOME/"):
+		return "", fmt.Errorf("mysshw:: cannot resolve config path %q: "+
+			"the \"$HOME/\" prefix is not supported, use \"~/\" or an absolute path", p)
+	}
+
+	var resolved string
+	dir, _ := path.Split(norm)
+	if strings.HasPrefix(norm, "~/") && dir != "~/" {
+		// "~/sub/dir/file": config.GetCfgPath 不会展开, 这里用同一 os/user 家目录来源拼接
+		home, homeErr := cmdUserHomeDir()
+		if homeErr != nil {
+			return "", fmt.Errorf("mysshw:: cannot resolve config path %q: %v", p, homeErr)
+		}
+		resolved = filepath.Join(home, filepath.FromSlash(strings.TrimPrefix(norm, "~/")))
+	} else {
+		var err error
+		resolved, err = config.GetCfgPath(p)
+		if err != nil {
+			return "", fmt.Errorf("mysshw:: cannot resolve config path %q: %v", p, err)
+		}
+	}
+	if strings.TrimSpace(resolved) == "" {
+		return "", fmt.Errorf("mysshw:: cannot resolve config path %q: empty result", p)
+	}
+	// 兜底: 解析结果不允许等于当前工作目录 (config.GetCfgPath("") 的旧行为)
+	if cwd, cwdErr := os.Getwd(); cwdErr == nil && samePathForCmd(resolved, cwd) {
+		return "", fmt.Errorf("mysshw:: refusing to use the current working directory as config path (raw=%q)", p)
+	}
+	return resolved, nil
+}
+
+// samePathForCmd 判断两个路径是否指向同一位置 (Windows 下大小写不敏感)
+func samePathForCmd(a, b string) bool {
+	ca := filepath.Clean(a)
+	cb := filepath.Clean(b)
+	if runtime.GOOS == "windows" {
+		return strings.EqualFold(ca, cb)
+	}
+	return ca == cb
+}
+
 // loadOrCreateConfig 读配置文件, 失败时返回空 *Configs (首次 init 流程一致)
+// R6: 路径必须经过 resolveCfgPathForCmd 解析, 不能把未展开的 "~/.mysshw.toml" 直接交给 os.ReadFile
 func loadOrCreateConfig() (*config.Configs, error) {
-	cfgPath := config.CFG_PATH
-	if cfgPath == "" {
-		cfgPath = "~/.mysshw.toml"
+	cfgPath, err := resolveCfgPathForCmd()
+	if err != nil {
+		return nil, err
 	}
 	cfg, err := config.ReadConfigOrEmpty(cfgPath)
 	if err != nil {

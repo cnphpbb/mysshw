@@ -1,13 +1,16 @@
 package cmd
 
 import (
+	"bytes"
 	"encoding/json"
+	"fmt"
 	"mysshw/config"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
+	"github.com/spf13/cobra"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -423,4 +426,112 @@ func TestImport_NoArgs(t *testing.T) {
 	cmdArgs := []string{"-c", cfgPath, "import"}
 	_, exitCode := runMySshwCmd(t, cmdArgs...)
 	assert.NotZero(t, exitCode)
+}
+
+// ============================================================
+// R6: export / import 必须在解析后的路径上读写
+//
+// 这里直接调用 runExport / runImport (包内单元测试), 用相对原始值 + t.Chdir
+// 证明读写走的是解析后的路径, 而不是未展开的原始字符串。
+// ============================================================
+
+// resetExportFlags 保存/恢复 export 的包级 flag 变量
+func resetExportFlags(t *testing.T) {
+	t.Helper()
+	origFormat, origGroup, origNames, origOutput := exportFormat, exportGroup, exportNames, exportOutput
+	t.Cleanup(func() {
+		exportFormat, exportGroup, exportNames, exportOutput = origFormat, origGroup, origNames, origOutput
+	})
+	exportFormat, exportGroup, exportNames, exportOutput = "json", "", nil, ""
+}
+
+// resetImportFlags 保存/恢复 import 的包级 flag 变量
+func resetImportFlags(t *testing.T) {
+	t.Helper()
+	origConfirm, origOverwrite, origGroup := importConfirm, importOverwrite, importGroup
+	t.Cleanup(func() {
+		importConfirm, importOverwrite, importGroup = origConfirm, origOverwrite, origGroup
+	})
+	importConfirm, importOverwrite, importGroup = false, false, ""
+}
+
+func TestRunExport_ReadsResolvedPath(t *testing.T) {
+	dir := t.TempDir()
+	t.Chdir(dir)
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "mysshw.toml"), []byte(fixtureTOML), 0600))
+
+	withCfgPath(t, "mysshw.toml") // 相对原始值 → 解析为 <CWD>/mysshw.toml
+	resetExportFlags(t)
+
+	cmd := &cobra.Command{}
+	var buf bytes.Buffer
+	cmd.SetOut(&buf)
+
+	require.NoError(t, runExport(cmd, nil))
+	assert.Contains(t, buf.String(), "prod-1", "应从解析后的路径读到节点")
+}
+
+func TestRunExport_ResolverFailure(t *testing.T) {
+	withCfgPath(t, "mysshw.toml")
+	withCfgPathResolver(t, func(string) (string, error) {
+		return "", fmt.Errorf("mysshw:: injected home lookup failure")
+	})
+	resetExportFlags(t)
+
+	cmd := &cobra.Command{}
+	var buf bytes.Buffer
+	cmd.SetOut(&buf)
+
+	err := runExport(cmd, nil)
+	require.Error(t, err)
+	assert.Equal(t, ExitConfig, ExitCode(err))
+	assert.Empty(t, buf.String(), "解析失败时不应导出任何内容")
+}
+
+func TestRunImport_ReadsAndWritesResolvedPath(t *testing.T) {
+	dir := t.TempDir()
+	t.Chdir(dir)
+	cfgPath := filepath.Join(dir, "mysshw.toml")
+	require.NoError(t, os.WriteFile(cfgPath, []byte(fixtureTOML), 0600))
+
+	importPath := filepath.Join(dir, "nodes.json")
+	data, err := json.Marshal([]portableNode{
+		{Group: "Imported", Name: "imp-1", Host: "10.5.5.5", User: "root", Port: 22},
+	})
+	require.NoError(t, err)
+	require.NoError(t, os.WriteFile(importPath, data, 0600))
+
+	withCfgPath(t, "mysshw.toml") // 相对原始值 → 解析为 <CWD>/mysshw.toml
+	resetImportFlags(t)
+	importConfirm = true // 真正写盘 (目标是临时目录)
+
+	cmd := &cobra.Command{}
+	var buf bytes.Buffer
+	cmd.SetOut(&buf)
+
+	require.NoError(t, runImport(cmd, []string{importPath}))
+
+	after, err := os.ReadFile(cfgPath)
+	require.NoError(t, err)
+	assert.Contains(t, string(after), "imp-1", "应写到解析后的路径")
+}
+
+func TestRunImport_ResolverFailure(t *testing.T) {
+	withCfgPath(t, "mysshw.toml")
+	withCfgPathResolver(t, func(string) (string, error) {
+		return "", fmt.Errorf("mysshw:: injected home lookup failure")
+	})
+	resetImportFlags(t)
+
+	importPath := writeTempJSONNodes(t, []portableNode{
+		{Group: "Imported", Name: "imp-1", Host: "10.5.5.5", User: "root", Port: 22},
+	})
+
+	cmd := &cobra.Command{}
+	var buf bytes.Buffer
+	cmd.SetOut(&buf)
+
+	err := runImport(cmd, []string{importPath})
+	require.Error(t, err)
+	assert.Equal(t, ExitConfig, ExitCode(err))
 }

@@ -103,10 +103,14 @@ func init() {
 }
 
 func runExport(cmd *cobra.Command, args []string) error {
-	// 1. 加载配置
-	cfgPath := config.CFG_PATH
+	// 1. 加载配置 (R6: 路径必须解析, 不能把未展开的 "~" 直接交给 os.ReadFile)
+	rawPath := config.CFG_PATH
 	if p, _ := cmd.Flags().GetString("cfg"); p != "" {
-		cfgPath = p
+		rawPath = p
+	}
+	cfgPath, err := resolveCfgPathFromRaw(rawPath)
+	if err != nil {
+		return WrapExit(ExitConfig, err)
 	}
 	cfg, err := config.ReadConfigOrEmpty(cfgPath)
 	if err != nil {
