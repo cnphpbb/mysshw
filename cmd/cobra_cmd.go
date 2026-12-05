@@ -57,6 +57,8 @@ Use "mysshw help" for more information about a specific command.`,
 
 		// 首次运行检测 (用户决定 4: 显示本次更新 + 走向导)
 		// 仅在 stdout 是 terminal 时触发, 避免 CI/管道噪音
+		// R7: IsFirstRun / runInitWizard 内部走 resolveCfgPathForCmd(), 判定基于解析后的
+		//     配置路径 (默认 ~/.mysshw.toml → 家目录; 显式 --cfg 则为该路径), 不再是当前工作目录
 		if IsFirstRun() && isTerminalStdout() {
 			// 无 TOML → 显示 What's New + 自动跳 initCmd
 			showWhatsNew()
@@ -118,6 +120,8 @@ Use "mysshw help" for more information about a specific command.`,
   mysshw config update prod-1 --port 2222 --confirm
   mysshw config remove prod-1 --confirm
   mysshw config diff prod-1 prod-2
+  mysshw config restore --list
+  mysshw config restore mysshw.toml.20250101_120000.bak --confirm
 
   # Export/Import: portable node config
   mysshw export --group Production --format toml --output nodes.toml
@@ -170,6 +174,9 @@ func init() {
 	rootCmd.AddCommand(VersionCmd)
 	rootCmd.AddCommand(YMLCmd)
 	// listCmd / execCmd 由各自文件 init() 独占注册 (避免重复)
+
+	// R5b: config restore 注册为 config 父命令的子命令
+	configCmd.AddCommand(configRestoreCmd)
 
 	// 为 sync 命令添加标志
 	syncCmd.Flags().BoolP("upload", "u", false, "Upload local config to remote server")
