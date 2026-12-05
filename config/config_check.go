@@ -211,16 +211,27 @@ func checkSSHNodeItems(n *SSHNode, group string, allNames map[string]bool) []Con
 		})
 	}
 
-	// 密钥文件不存在
+	// 密钥文件不存在 (先展开 ~ / $HOME, 与加载期校验 config.ValidateConfig 保持一致,
+	// 否则 sshw 迁移过来的 keypath = "~/.ssh/id_rsa" 会被误报为不存在)
 	if hasKeyPath {
-		keyPath := strings.ReplaceAll(n.KeyPath, "\\", "/")
-		if _, err := os.Stat(keyPath); err != nil {
+		expanded, expandErr := ExpandHomeDir(n.KeyPath)
+		if expandErr != nil {
 			issues = append(issues, ConfigIssue{
 				Level:   IssueError,
 				Item:    item("keypath"),
-				Message: fmt.Sprintf("key file not found: %s", keyPath),
+				Message: fmt.Sprintf("key path expand failed: %v", expandErr),
 				Hint:    "check the path or use an absolute path",
 			})
+		} else {
+			keyPath := strings.ReplaceAll(expanded, "\\", "/")
+			if _, err := os.Stat(keyPath); err != nil {
+				issues = append(issues, ConfigIssue{
+					Level:   IssueError,
+					Item:    item("keypath"),
+					Message: fmt.Sprintf("key file not found: %s", keyPath),
+					Hint:    "check the path or use an absolute path",
+				})
+			}
 		}
 	}
 
@@ -286,13 +297,23 @@ func checkSyncItems(cfg *Configs) []ConfigIssue {
 			})
 		}
 		if sync.SCPConfig.KeyPath != "" {
-			keyPath := strings.ReplaceAll(sync.SCPConfig.KeyPath, "\\", "/")
-			if _, err := os.Stat(keyPath); err != nil {
+			// 同样先展开 ~ / $HOME, 避免把可用的密钥路径误报为不存在
+			expanded, expandErr := ExpandHomeDir(sync.SCPConfig.KeyPath)
+			if expandErr != nil {
 				issues = append(issues, ConfigIssue{
 					Level: IssueError, Item: "sync.scp.keypath",
-					Message: fmt.Sprintf("scp key file not found: %s", keyPath),
+					Message: fmt.Sprintf("scp key path expand failed: %v", expandErr),
 					Hint:    "check the path or use an absolute path",
 				})
+			} else {
+				keyPath := strings.ReplaceAll(expanded, "\\", "/")
+				if _, err := os.Stat(keyPath); err != nil {
+					issues = append(issues, ConfigIssue{
+						Level: IssueError, Item: "sync.scp.keypath",
+						Message: fmt.Sprintf("scp key file not found: %s", keyPath),
+						Hint:    "check the path or use an absolute path",
+					})
+				}
 			}
 		}
 	case "webdav":

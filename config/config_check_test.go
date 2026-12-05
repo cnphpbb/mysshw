@@ -1,11 +1,14 @@
 package config
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 // testBcryptHash 一个合法的 bcrypt 哈希长度的测试串 (60 字符)
@@ -179,6 +182,99 @@ func TestCheckConfigItems_NodeKeyFileExists(t *testing.T) {
 	}
 	issues := CheckConfigItems(cfg)
 	assert.Nil(t, findIssue(issues, "node \"web-1\".keypath"))
+}
+
+// ---------- keypath 的 ~ / $HOME 展开 (与 ValidateConfig 保持一致) ----------
+
+// keyPathCfg 构造只含一个 keypath 节点的配置
+func keyPathCfg(keyPath string) *Configs {
+	return &Configs{
+		Nodes: []Nodes{{
+			Groups:   "prod",
+			SSHNodes: []*SSHNode{{Name: "web-1", Host: "h", User: "u", Port: 22, KeyPath: keyPath}},
+		}},
+	}
+}
+
+// makeHomeKey 在假家目录下创建 .ssh/id_rsa, 返回家目录
+func makeHomeKey(t *testing.T) (home string) {
+	t.Helper()
+	home = filepath.Join(t.TempDir(), "home")
+	require.NoError(t, os.MkdirAll(filepath.Join(home, ".ssh"), 0700))
+	require.NoError(t, os.WriteFile(filepath.Join(home, ".ssh", "id_rsa"), []byte("key"), 0600))
+	return home
+}
+
+func TestCheckConfigItems_NodeKeyFileTildeExists(t *testing.T) {
+	home := makeHomeKey(t)
+	withMockHomeDir(t, home, nil)
+
+	issues := CheckConfigItems(keyPathCfg("~/.ssh/id_rsa"))
+	assert.Nil(t, findIssue(issues, "node \"web-1\".keypath"),
+		"~ 形式的 keypath 展开后存在, 不应误报 key file not found")
+}
+
+func TestCheckConfigItems_NodeKeyFileHomeEnvExists(t *testing.T) {
+	home := makeHomeKey(t)
+	withMockHomeDir(t, home, nil)
+
+	issues := CheckConfigItems(keyPathCfg("$HOME/.ssh/id_rsa"))
+	assert.Nil(t, findIssue(issues, "node \"web-1\".keypath"),
+		"$HOME 形式的 keypath 展开后存在, 不应误报 key file not found")
+}
+
+func TestCheckConfigItems_NodeKeyFileTildeMissing(t *testing.T) {
+	home := filepath.Join(t.TempDir(), "home") // 家目录存在但没有 .ssh/id_rsa
+	withMockHomeDir(t, home, nil)
+
+	issues := CheckConfigItems(keyPathCfg("~/.ssh/id_rsa"))
+	kp := findIssue(issues, "node \"web-1\".keypath")
+	require.NotNil(t, kp)
+	assert.Equal(t, IssueError, kp.Level)
+	// 报错信息里给出展开后的路径 (统一为 / 分隔符), 便于用户定位
+	want := strings.ReplaceAll(filepath.Join(home, ".ssh", "id_rsa"), "\\", "/")
+	assert.Contains(t, kp.Message, want)
+}
+
+func TestCheckConfigItems_NodeKeyFileHomeDirUnavailable(t *testing.T) {
+	withMockHomeDir(t, "", errors.New("user: unknown userid 1234"))
+
+	issues := CheckConfigItems(keyPathCfg("~/.ssh/id_rsa"))
+	kp := findIssue(issues, "node \"web-1\".keypath")
+	require.NotNil(t, kp)
+	assert.Equal(t, IssueError, kp.Level)
+	assert.Contains(t, kp.Message, "expand failed")
+}
+
+func TestCheckConfigItems_SyncScpKeyPathTildeExists(t *testing.T) {
+	home := makeHomeKey(t)
+	withMockHomeDir(t, home, nil)
+
+	cfg := &Configs{SyncCfg: SyncInfo{
+		Type:       "scp",
+		RemoteUri:  "u@h:22",
+		RemotePath: "/remote/mysshw.toml",
+		SCPConfig:  SCPConfig{Username: "u", KeyPath: "~/.ssh/id_rsa"},
+	}}
+	issues := CheckConfigItems(cfg)
+	assert.Nil(t, findIssue(issues, "sync.scp.keypath"),
+		"sync 的 ~ 形式 keypath 展开后存在, 不应误报")
+}
+
+func TestCheckConfigItems_SyncScpKeyPathHomeDirUnavailable(t *testing.T) {
+	withMockHomeDir(t, "", errors.New("user: unknown userid 1234"))
+
+	cfg := &Configs{SyncCfg: SyncInfo{
+		Type:       "scp",
+		RemoteUri:  "u@h:22",
+		RemotePath: "/remote/mysshw.toml",
+		SCPConfig:  SCPConfig{Username: "u", KeyPath: "~/.ssh/id_rsa"},
+	}}
+	issues := CheckConfigItems(cfg)
+	it := findIssue(issues, "sync.scp.keypath")
+	require.NotNil(t, it)
+	assert.Equal(t, IssueError, it.Level)
+	assert.Contains(t, it.Message, "expand failed")
 }
 
 // ============================================================
