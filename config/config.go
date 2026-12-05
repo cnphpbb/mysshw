@@ -15,6 +15,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path"
 	"strings"
 
 	"github.com/GuanceCloud/toml"
@@ -155,8 +156,11 @@ func LoadViperConfig(cfgPath string) error {
 	_cfgDir = strings.ReplaceAll(_cfgDir, "\\", "/")
 
 	// 检查文件名是否正确
-	if !strings.HasSuffix(strings.ToLower(_cfgFile), "mysshw.toml") && !strings.HasSuffix(strings.ToLower(_cfgFile), "mysshw") {
-		return fmt.Errorf("mysshw:: The configuration file must be named '~/.mysshw.toml', '~/mysshw.toml', './mysshw.toml' or custom path with 'mysshw' prefix")
+	// R4: 放宽 --cfg 文件名约束 —— 允许任意 .toml 文件名 (readme.zh.md 的
+	// `--cfg /path/to/custom/config.toml` 示例此前会被直接拒绝, 与文档冲突);
+	// 同时保留历史行为: 以 mysshw 结尾的文件名 (~/.mysshw、mysshw.toml 等) 继续可用。
+	if !isAllowedConfigFileName(path.Base(_cfgPath)) {
+		return fmt.Errorf("mysshw:: The configuration file must be a '.toml' file (e.g. '~/.mysshw.toml', '~/mysshw.toml', './mysshw.toml' or '/path/to/custom/config.toml')")
 	}
 
 	viper.SetConfigName(_cfgFile)
