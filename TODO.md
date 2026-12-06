@@ -269,7 +269,8 @@
 | ✅ | GitHub Releases 发布 | 历史记录 | 已有 |
 | ✅ | `v26.06.13` / `v26.06.13.1` / `v26.06.13.2` tag 推送 | annotated tag + changelog | 2026-06-13 |
 | ✅ | `Dockerfile` (多阶段: golang → alpine) | `Dockerfile`、`.dockerignore` (~21 MB) | 2026-06-13 |
-| ⏸️ | 自动化 CI/CD (`.github/workflows/`) | — | **搁置** (非生产环境工具) |
+| ✅ | 自动化发布流水线 (`.github/workflows/release.yml`) | `.github/workflows/release.yml` | 2026-12-06 |
+| ✅ | 发布流水线细节: 幂等跳过 + 产物数校验(8) + changelog 校验 + checksum 段 | 同上 | 2026-12-06 |
 | ⏸️ | Homebrew tap (macOS) | — | **搁置** (作者不想推) |
 | ⏸️ | Scoop bucket (Windows) | — | **搁置** (作者不想推) |
 | ❌ | `go install github.com/cnphpbb/mysshw@latest` 文档化 | `readme.md` | — |
@@ -408,7 +409,7 @@ v26.07.04.0 (新增 AI 友好 CLI) 13 个 commit, 29 files, +4342/-9  list/exec/
 | Huh UI 主题切换 | 现有 huh 默认主题已够用 | 2026-06-13 |
 | Homebrew tap (macOS) | 作者不想推 | 2026-06-13 |
 | Scoop bucket (Windows) | 作者不想推 | 2026-06-13 |
-| GitHub Actions CI/CD | 非生产环境工具 | 2026-06-13 |
+| GitHub Actions PR 测试门禁 | 非生产环境工具; 2026-12-06 决定仍不引入 (只保留发布流水线) | 2026-12-06 |
 | 配置文件加密 | bcrypt 已能防明文落盘, 加密是后续工作 | 2026-06-13 |
 | SOCKS5 密码 / GSSAPI 认证 | 默认 NO AUTH 已满足 AI 场景, 加密代理后续可加 | 2026-07-04 |
 | SSHNode.Jumps []string 多跳 TOML 字段 | 当前 Proxy 是单一字符串, 多跳通过链式 Proxy 实现, 公开字段后续可加 | 2026-07-04 |

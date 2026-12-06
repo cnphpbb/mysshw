@@ -250,6 +250,29 @@ cd /app
 mage build
 ```
 
+### 7.4 GitHub Actions 发布流水线
+
+`.github/workflows/release.yml`：tag 推送 → 交叉编译 8 平台 → 创建 GitHub Release。
+
+| 触发方式 | 说明 |
+|----------|------|
+| `push` tag `v*` | 发版主路径（需先在 `main` 上提交 `changelog.${tag}.md`） |
+| `push` 分支 `release/<tag>` | 为已存在、但发布时 workflow 尚未入库的 tag 补发 release |
+| `workflow_dispatch` | Actions 页面手动触发，填入已有 tag 名 |
+
+关键行为：
+
+- **只打包发布，不跑测试**：测试由本地 `mage test` / `go test ./...` 负责（e2e 需 `-tags=e2e`）；流水线不拦截 PR
+- **幂等**：release 已存在则整体跳过，不覆盖已发布产物
+- **双 checkout**：tag 源码 → `src/`（编译用），`main` → `meta/`（取 changelog + 构建脚本）
+- **构建**：`MYSISHW_VERSION=${tag} go run github.com/magefile/mage pack`（用 go.mod 里 pin 的 mage 版本，避免污染 module graph）
+- **产物校验**：构建后断言归档数为 8（darwin/freebsd/linux × amd64/arm64 + windows × 2），不足即 fail
+- **发布**：`gh release create ${tag} --verify-tag`，body = `changelog.${tag}.md`（去首行 H1）+ 运行时 sha1 checksum 段
+- **权限 / 并发**：`contents: write`；同一 tag 串行执行，`cancel-in-progress: false`
+
+> 手工发布备选方案（与流水线互为备份，同样幂等）：
+> `MYSISHW_VERSION=${tag} mage pack && python3 scripts/publish_release.py ${tag}`
+
 ---
 
 ## 8. TODO / 未完成功能
@@ -560,6 +583,9 @@ git push origin gh-dev
    ```
 6. **推送顺序**：先 `git push origin gh-dev`，再 `git push origin ${tag}`
 7. **changelog 文件永久入库**，作为发布历史档案（不放入 `.gitignore`）
+8. **push tag 后自动发版**：`v*` tag 推送会触发 §7.4 的 GitHub Actions 发布流水线（交叉编译 8 平台 + 创建 GitHub Release）。
+   前提是 `changelog.${tag}.md` 已经存在于 `main` — 流水线从 `main` 读取 changelog，缺失会直接失败。
+   流水线幂等：release 已存在则跳过；需要重发时先删掉已有 release，或用 `scripts/publish_release.py` 手工补传。
 
 反面例子：直接 `git tag && git push --tags`，不写 changelog — **禁止**。
 
