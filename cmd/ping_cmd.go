@@ -225,7 +225,8 @@ func pingOnce(nodeName, host string, port int, timeout time.Duration, count int)
 			return r
 		}
 		_ = conn.Close()
-		totalMs += float64(latency.Microseconds()) / 1000.0
+		// 用纳秒换算成毫秒, 避免 Microseconds() 截断把亚毫秒延迟压成 0
+		totalMs += float64(latency.Nanoseconds()) / float64(time.Millisecond)
 	}
 
 	r.Reachable = true

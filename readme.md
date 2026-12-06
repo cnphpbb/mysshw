@@ -1,6 +1,6 @@
 # mysshw
 
-**A free and open source SSH command line client.** Written in Go 1.23+, runs on Linux, macOS, and Windows.
+**A free and open source SSH command line client.** Written in Go 1.27+, runs on Linux, macOS, and Windows.
 
 📖 [中文文档](readme.zh.md) · 📋 [Changelog](changelog.v26.10.25.0.md) · 📦 [Releases](https://github.com/cnphpbb/mysshw/releases)
 

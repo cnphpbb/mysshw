@@ -113,8 +113,15 @@ func validateSSHNode(node *SSHNode, group string, index int) error {
 
 	// 如果提供了密钥路径，检查是否存在
 	if node.KeyPath != "" {
+		// R3: 加载期展开 ~ / $HOME (与连接期 ssh/client.go::expandHomeDir 行为一致)。
+		// 不展开的话, sshw 迁移过来的 keypath = "~/.ssh/id_rsa" 会在校验阶段
+		// 直接报 "key file not found", mysshw 无法启动。
+		expanded, err := ExpandHomeDir(node.KeyPath)
+		if err != nil {
+			return fmt.Errorf("mysshw:: SSH node '%s' in group '%s' key path expand failed: %v", node.Name, group, err)
+		}
 		// 处理路径格式，兼容Windows
-		node.KeyPath = strings.ReplaceAll(node.KeyPath, "\\", "/")
+		node.KeyPath = strings.ReplaceAll(expanded, "\\", "/")
 		if _, err := os.Stat(node.KeyPath); os.IsNotExist(err) {
 			return fmt.Errorf("SSH node '%s' in group '%s' key file not found: %s", node.Name, group, node.KeyPath)
 		}

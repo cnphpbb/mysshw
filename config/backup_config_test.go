@@ -8,7 +8,18 @@ import (
 	"github.com/stretchr/testify/assert"
 )
 
+// skipIfNoPOSIXPerms 在没有 POSIX group/other 权限位的平台 (Windows) 上跳过用例
+//
+// Windows 的 Mode().Perm() 由系统合成, 与真实 ACL 无关, 权限位断言没有意义。
+func skipIfNoPOSIXPerms(t *testing.T) {
+	t.Helper()
+	if !supportsPOSIXPerms() {
+		t.Skip("Windows 不支持 POSIX group/other 权限位, 跳过权限位断言")
+	}
+}
+
 func TestSecureConfigFile_NoChangeIfAlready0600(t *testing.T) {
+	skipIfNoPOSIXPerms(t)
 	tmp := filepath.Join(t.TempDir(), "cfg.toml")
 	err := os.WriteFile(tmp, []byte("dummy"), 0600)
 	assert.NoError(t, err)
@@ -21,6 +32,7 @@ func TestSecureConfigFile_NoChangeIfAlready0600(t *testing.T) {
 }
 
 func TestSecureConfigFile_TightensPermissions(t *testing.T) {
+	skipIfNoPOSIXPerms(t)
 	tmp := filepath.Join(t.TempDir(), "cfg.toml")
 	// 模拟旧版默认 0644 (group/other 可读)
 	err := os.WriteFile(tmp, []byte("dummy"), 0644)

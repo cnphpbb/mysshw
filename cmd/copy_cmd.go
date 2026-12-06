@@ -205,7 +205,7 @@ func runCopy(cmd *cobra.Command, args []string) error {
 		}
 		if r.Error != "" {
 			return NewExitError(ExitGeneric,
-				fmt.Sprintf("copy failed: node=%s error=%s", r.Node, r.Error))
+				"copy failed: node=%s error=%s", r.Node, r.Error)
 		}
 	}
 	return nil

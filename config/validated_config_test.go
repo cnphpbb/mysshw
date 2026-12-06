@@ -1,11 +1,14 @@
 package config
 
 import (
+	"errors"
 	"os"
+	"os/user"
 	"path/filepath"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 // validBaseSSHNode 返回一个最小的合法 SSH 节点
@@ -312,4 +315,89 @@ func TestValidateConfigFile_InvalidTOML(t *testing.T) {
 func TestValidateConfigFile_NotExist(t *testing.T) {
 	err := ValidateConfigFile("/nonexistent/path.toml")
 	assert.Error(t, err)
+}
+
+// ==================== R3: 加载期展开 keypath 的 ~ / $HOME ====================
+
+// prepareFakeHome 建一个假家目录并在其中放 .ssh/id_rsa, 返回家目录
+func prepareFakeHome(t *testing.T, withKey bool) string {
+	t.Helper()
+	home := t.TempDir()
+	require.NoError(t, os.MkdirAll(filepath.Join(home, ".ssh"), 0700))
+	if withKey {
+		require.NoError(t, os.WriteFile(filepath.Join(home, ".ssh", "id_rsa"), []byte("fake key"), 0600))
+	}
+	withMockHomeDir(t, home, nil)
+	return home
+}
+
+func TestValidateSSHNode_KeyPathTildeExisting(t *testing.T) {
+	home := prepareFakeHome(t, true)
+
+	cfg := validBaseConfig()
+	cfg.Nodes[0].SSHNodes[0].KeyPath = "~/.ssh/id_rsa"
+	err := ValidateConfig(cfg)
+	assert.NoError(t, err, "加载期应先展开 ~ 再校验密钥文件, 不能报 key file not found")
+	assert.Equal(t, filepath.ToSlash(filepath.Join(home, ".ssh", "id_rsa")),
+		cfg.Nodes[0].SSHNodes[0].KeyPath, "校验后 keypath 应是展开后的绝对路径")
+}
+
+func TestValidateSSHNode_KeyPathHomeEnvExisting(t *testing.T) {
+	home := prepareFakeHome(t, true)
+
+	cfg := validBaseConfig()
+	cfg.Nodes[0].SSHNodes[0].KeyPath = "$HOME/.ssh/id_rsa"
+	err := ValidateConfig(cfg)
+	assert.NoError(t, err, "$HOME 前缀同样应在加载期展开")
+	assert.Equal(t, filepath.ToSlash(filepath.Join(home, ".ssh", "id_rsa")),
+		cfg.Nodes[0].SSHNodes[0].KeyPath)
+}
+
+func TestValidateSSHNode_KeyPathTildeMissing(t *testing.T) {
+	home := prepareFakeHome(t, false) // 家目录存在但没有 .ssh/id_rsa
+
+	cfg := validBaseConfig()
+	cfg.Nodes[0].SSHNodes[0].KeyPath = "~/.ssh/id_rsa"
+	err := ValidateConfig(cfg)
+	require.Error(t, err, "真正不存在的 key 文件仍必须报错")
+	assert.Contains(t, err.Error(), "key file not found")
+	assert.Contains(t, err.Error(), filepath.ToSlash(home), "报错路径应是展开后的绝对路径")
+	assert.NotContains(t, err.Error(), "~/", "报错路径不应残留未展开的 ~")
+}
+
+func TestValidateSSHNode_KeyPathHomeDirUnavailable(t *testing.T) {
+	withMockHomeDir(t, "", errors.New("user: unknown userid 1234"))
+
+	cfg := validBaseConfig()
+	cfg.Nodes[0].SSHNodes[0].KeyPath = "~/.ssh/id_rsa"
+	err := ValidateConfig(cfg)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "mysshw::")
+	assert.Contains(t, err.Error(), "key path expand failed")
+}
+
+func TestValidateSSHNode_KeyPathTildeRealHomeNotFound(t *testing.T) {
+	// 不 mock: 用真实家目录下必然不存在的文件, 证明展开确实发生
+	u, err := user.Current()
+	require.NoError(t, err)
+	require.NotEmpty(t, u.HomeDir)
+
+	cfg := validBaseConfig()
+	cfg.Nodes[0].SSHNodes[0].KeyPath = "~/.mysshw-test-nonexistent-key"
+	err = ValidateConfig(cfg)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "key file not found")
+	assert.Contains(t, err.Error(), filepath.ToSlash(u.HomeDir), "报错路径应以真实家目录开头")
+}
+
+func TestValidateSSHNode_KeyPathAbsoluteUnchanged(t *testing.T) {
+	// 不带 ~ / $HOME 的路径行为不变 (既不展开也不改写)
+	tmpDir := t.TempDir()
+	keyPath := filepath.Join(tmpDir, "id_rsa")
+	require.NoError(t, os.WriteFile(keyPath, []byte("fake key"), 0600))
+
+	cfg := validBaseConfig()
+	cfg.Nodes[0].SSHNodes[0].KeyPath = keyPath
+	require.NoError(t, ValidateConfig(cfg))
+	assert.Equal(t, filepath.ToSlash(keyPath), cfg.Nodes[0].SSHNodes[0].KeyPath)
 }

@@ -12,7 +12,7 @@
 #
 
 # ---- Stage 1: Build ----
-FROM golang:1.25.0-bookworm AS builder
+FROM golang:1.27.4-bookworm AS builder
 
 # Build-time metadata (注入到 ldflags)
 ARG VERSION="v0.0.0-dev"

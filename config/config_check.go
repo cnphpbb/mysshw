@@ -3,6 +3,7 @@ package config
 import (
 	"fmt"
 	"os"
+	"runtime"
 	"strings"
 )
 
@@ -210,16 +211,27 @@ func checkSSHNodeItems(n *SSHNode, group string, allNames map[string]bool) []Con
 		})
 	}
 
-	// 密钥文件不存在
+	// 密钥文件不存在 (先展开 ~ / $HOME, 与加载期校验 config.ValidateConfig 保持一致,
+	// 否则 sshw 迁移过来的 keypath = "~/.ssh/id_rsa" 会被误报为不存在)
 	if hasKeyPath {
-		keyPath := strings.ReplaceAll(n.KeyPath, "\\", "/")
-		if _, err := os.Stat(keyPath); err != nil {
+		expanded, expandErr := ExpandHomeDir(n.KeyPath)
+		if expandErr != nil {
 			issues = append(issues, ConfigIssue{
 				Level:   IssueError,
 				Item:    item("keypath"),
-				Message: fmt.Sprintf("key file not found: %s", keyPath),
+				Message: fmt.Sprintf("key path expand failed: %v", expandErr),
 				Hint:    "check the path or use an absolute path",
 			})
+		} else {
+			keyPath := strings.ReplaceAll(expanded, "\\", "/")
+			if _, err := os.Stat(keyPath); err != nil {
+				issues = append(issues, ConfigIssue{
+					Level:   IssueError,
+					Item:    item("keypath"),
+					Message: fmt.Sprintf("key file not found: %s", keyPath),
+					Hint:    "check the path or use an absolute path",
+				})
+			}
 		}
 	}
 
@@ -285,13 +297,23 @@ func checkSyncItems(cfg *Configs) []ConfigIssue {
 			})
 		}
 		if sync.SCPConfig.KeyPath != "" {
-			keyPath := strings.ReplaceAll(sync.SCPConfig.KeyPath, "\\", "/")
-			if _, err := os.Stat(keyPath); err != nil {
+			// 同样先展开 ~ / $HOME, 避免把可用的密钥路径误报为不存在
+			expanded, expandErr := ExpandHomeDir(sync.SCPConfig.KeyPath)
+			if expandErr != nil {
 				issues = append(issues, ConfigIssue{
 					Level: IssueError, Item: "sync.scp.keypath",
-					Message: fmt.Sprintf("scp key file not found: %s", keyPath),
+					Message: fmt.Sprintf("scp key path expand failed: %v", expandErr),
 					Hint:    "check the path or use an absolute path",
 				})
+			} else {
+				keyPath := strings.ReplaceAll(expanded, "\\", "/")
+				if _, err := os.Stat(keyPath); err != nil {
+					issues = append(issues, ConfigIssue{
+						Level: IssueError, Item: "sync.scp.keypath",
+						Message: fmt.Sprintf("scp key file not found: %s", keyPath),
+						Hint:    "check the path or use an absolute path",
+					})
+				}
 			}
 		}
 	case "webdav":
@@ -438,6 +460,10 @@ func checkEncryptionItems(cfg *Configs) []ConfigIssue {
 }
 
 // CheckConfigFilePerm 检查配置文件权限是否安全 (建议 0600)
+//
+// Windows 说明: Windows 没有 POSIX group/other 权限位, Go 侧拿到的 Mode().Perm()
+// 是系统合成的固定值 (可写文件恒为 0666), 与真实 ACL 无关。此时做权限检查只会
+// 产生误报, 因此在 Windows 上直接跳过。
 func CheckConfigFilePerm(path string) []ConfigIssue {
 	issues := make([]ConfigIssue, 0)
 	info, err := os.Stat(path)
@@ -449,6 +475,9 @@ func CheckConfigFilePerm(path string) []ConfigIssue {
 			Hint:    "check the path passed with --cfg",
 		})
 	}
+	if !supportsPOSIXPerms() {
+		return issues
+	}
 	if mode := info.Mode().Perm(); mode&0077 != 0 {
 		issues = append(issues, ConfigIssue{
 			Level:   IssueWarn,
@@ -458,6 +487,21 @@ func CheckConfigFilePerm(path string) []ConfigIssue {
 		})
 	}
 	return issues
+}
+
+// supportsPOSIXPerms 判断当前平台是否支持 POSIX group/other 权限位
+//
+// Windows 的权限模型完全基于 ACL, 文件的 "可读性" 取决于 ACL 条目而不是 mode 位,
+// 因此权限位相关的检查 (收紧到 0600 / 检测 group-world 可读) 在 Windows 上无意义。
+func supportsPOSIXPerms() bool {
+	return runtime.GOOS != "windows"
+}
+
+// SupportsPOSIXPerms 导出版 supportsPOSIXPerms
+//
+// 供其它包 (如 cmd 的集成测试) 判断当前平台是否可以断言 POSIX 权限位。
+func SupportsPOSIXPerms() bool {
+	return supportsPOSIXPerms()
 }
 
 // DefaultSyncPassphraseEnv 默认的 sync 加解密口令环境变量名

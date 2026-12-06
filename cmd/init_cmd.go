@@ -46,9 +46,10 @@ func init() {
 //	force=true:  覆盖已有配置, 不询问
 //	force=false: 已存在 → 询问 y/N
 func runInitWizard(force bool) error {
-	cfgPath, err := config.GetCfgPath("")
+	// R7: 必须用解析后的默认配置路径; config.GetCfgPath("") 会落到当前工作目录
+	cfgPath, err := resolveCfgPathForCmd()
 	if err != nil {
-		return fmt.Errorf("mysshw:: failed to get config path: %v", err)
+		return err // 已是 mysshw:: 风格错误
 	}
 
 	// 检查是否已存在
@@ -340,7 +341,13 @@ func lastSeenMarkerPath() string {
 //
 //	返回: (无 TOML, 无 lastseen) → true
 func IsFirstRun() bool {
-	cfgPath, _ := config.GetCfgPath("")
+	// R7: 判定必须基于解析后的默认配置路径, 而不是当前工作目录 (config.GetCfgPath("") 的旧行为)
+	cfgPath, err := resolveCfgPathForCmd()
+	if err != nil {
+		// 解析失败 (例如取不到家目录): 不触发向导, 避免向导再次失败
+		fmt.Fprintf(os.Stderr, "mysshw:: warning: cannot resolve config path: %v\n", err)
+		return false
+	}
 	return isFirstRunAtPath(cfgPath)
 }
 
