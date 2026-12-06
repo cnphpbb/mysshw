@@ -3,11 +3,13 @@
 ## Release Info
 - **Tag**: v26.12.06.1
 - **Date**: 2026-12-06
-- **Previous**: v26.10.25.0（v26.12.06.0 的 tag 已推送但流水线失败，未产出 Release）
+- **Previous**: v26.10.25.0（v26.12.06.0 的 tag 曾推送但流水线失败，未产出 Release，该 tag 事后已删除）
 - **Commits**: 23（含 3 个 merge）
 - **Tag 指向**: `f24ccbb` (merge: 合并 gh-dev (CI 发版修复) 到 main) — 本 changelog 文件的提交 (`docs: 添加 v26.12.06.1 changelog`) 按 AGENTS.md 流程排在 tag 之后
 
 > 本次发布包含 v26.12.06.0 的全部产品变更（`config restore` 子命令、配置路径解析修复、yml 迁移修正等），并**修复了 GitHub Actions 发布流水线自身的一个缺陷** —— v26.12.06.0 的流水线跑到了最后一步「创建 Release」时失败，根因是 `gh release create` 在非 git 工作区无法推断目标仓库。
+>
+> ⚠️ v26.12.06.0 的 tag 在失败后已从本地与两个远端删除（从未产出 Release，不构成已发布版本）；本仓库的版本号序列中不存在 v26.12.06.0。已发布的 v26.12.06.1 Release body 保留发布当时的原始描述。
 
 ---
 
@@ -15,7 +17,7 @@
 
 ### fix(ci): gh release create 显式传 --repo, 修复非 git 工作区发版失败 (`7d39b32`) ⭐ 本次主要修复
 
-**现象**：v26.12.06.0 的 tag 推送后，GitHub Actions 流水线前 11 个步骤全部成功（交叉编译 8 平台、归档数校验、release body 组装、checksum 生成均通过），唯独最后一步「Create GitHub Release」失败，且 GitHub 上**没有生成 Release**。
+**现象**：v26.12.06.0 的 tag 推送后，GitHub Actions 流水线前 11 个步骤全部成功（交叉编译 8 平台、归档数校验、release body 组装、checksum 生成均通过），唯独最后一步「Create GitHub Release」失败，且 GitHub 上**没有生成 Release**（该 tag 事后已删除）。
 
 **根因**：workflow 用两个子目录做 checkout —— tag 源码在 `src/`、main 在 `meta/` —— 因此**工作区根目录不是 git 仓库**。`gh release create` 需要从当前目录的 git remote 推断目标仓库，根目录无 `.git` 时命令在**创建 release 之前**就退出。这与 2026-10-24 那次 v26.10.25.0 的补发 run（同样 `failure`）是同一个原因，也正是当初撤下该流水线改回手工发布的原因。
 
